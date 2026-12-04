@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPG 笑い計測</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">PPG 笑い計測</div>
+  <nav id="tabs">
+    <button data-tab="devices" class="on">デバイス</button>
+    <span class="navsep"></span>
+    <button data-tab="settings">Settings<small>設定</small></button>
+    <button data-tab="algorithm">Algorithm<small>アルゴリズム</small></button>
+    <button data-tab="registers">Registers<small>レジスタ</small></button>
+    <span class="navsep"></span>
+    <button data-tab="session">実験</button>
+    <button data-tab="reflection">振り返りシート</button>
+    <button data-tab="import">取り込み</button>
+    <button data-tab="log">通信ログ</button>
+  </nav>
+  <div class="status">
+    <span id="folderState" class="pill">保存先: 未選択</span>
+    <button id="pickFolder" class="ghost">保存先のフォルダを選ぶ</button>
+  </div>
+</header>
+
+<main>
+  <!-- デバイス -->
+  <section id="tab-devices" class="tab on">
+    <div class="bar">
+      <button id="addDevice" class="primary">デバイスを追加して接続</button>
+      <span class="hint">電源を入れたデバイス（名前が OB12SH で始まる）を 1 台ずつ選ぶ。複数台を同時に接続できる。</span>
+    </div>
+    <div class="bar"><label>LED 電流の自動調整の目標 <select id="tuneTarget"></select></label></div>
+    <div id="deviceList" class="cards"></div>
+    <p id="noDevice" class="empty">まだ接続していない。「デバイスを追加して接続」を押す。</p>
+  </section>
+
+  <!-- 設定（公式ソフトの Settings タブ） -->
+  <section id="tab-settings" class="tab">
+    <div class="toolbar" data-form="settings">
+      <label>対象 <select class="settingsTarget"></select></label>
+      <button class="primary" data-cmd="apply">デバイスに書き込む</button>
+      <button data-cmd="readBack">デバイスから読み込む</button>
+      <button data-cmd="preset">本実験と同じ設定にする</button>
+      <span class="spacer"></span>
+      <span class="dirty pill" hidden>未書き込みの変更あり</span>
+      <button class="ghost" data-cmd="save">JSON に保存</button>
+      <label class="ghost filebtn">JSON を読み込む<input type="file" class="loadSettings" accept=".json"></label>
+      <label class="inline"><input type="checkbox" class="showAdvanced"> 詳細な項目も表示</label>
+    </div>
+    <p class="hint">公式ソフト MAXM86161EVKitGui の Settings タブと同じ区分。各項目の右下は対応するレジスタ。「デバイスに書き込む」で Settings と Algorithm の両方の値を書く。計測中は書き込めない（公式ソフトと同じ）。</p>
+    <div class="form" id="form-settings"></div>
+  </section>
+
+  <!-- アルゴリズム（公式ソフトの Algorithm タブ） -->
+  <section id="tab-algorithm" class="tab">
+    <div class="toolbar" data-form="algorithm">
+      <label>対象 <select class="settingsTarget"></select></label>
+      <button class="primary" data-cmd="apply">デバイスに書き込む</button>
+      <button data-cmd="preset">本実験と同じ設定にする</button>
+      <span class="spacer"></span>
+      <span class="dirty pill" hidden>未書き込みの変更あり</span>
+    </div>
+    <p class="hint">センサハブ（MAX32664）のアルゴリズムの設定。笑いの推定には「生データ」を使う。数値の項目は空欄なら書き込まない。</p>
+    <div class="form" id="form-algorithm"></div>
+  </section>
+
+  <!-- レジスタ（公式ソフトの Registers タブ） -->
+  <section id="tab-registers" class="tab">
+    <div class="toolbar">
+      <label>対象 <select id="regDevice"></select></label>
+      <label>マップ <select id="regMap"><option value="0">MAXM86161</option><option value="1">KX122-1037</option><option value="sys">System（nRF / NIM）</option></select></label>
+      <button id="regReadAll" class="primary">すべて読む</button>
+      <span class="spacer"></span>
+      <button id="regSave" class="ghost">JSON に保存</button>
+    </div>
+    <p class="hint">ビットをクリックすると値が変わる（太字が 1）。「書く」でその行だけをデバイスに書く。灰色の行は読み出し専用。書き込みはすぐにデバイスに反映され、Settings の画面の値とは別になる。</p>
+    <div id="regView"></div>
+    <details class="panel"><summary>コマンドを直接送る（16 進）</summary>
+      <div class="row"><input id="rawCmd" class="grow" placeholder="例: 00 06 01（電池の読み出し）"><label class="inline"><input type="checkbox" id="rawRead" checked> 応答を読む</label><button id="rawSend">送る</button></div>
+    </details>
+  </section>
+
+  <!-- 実験 -->
+  <section id="tab-session" class="tab">
+    <div class="grid2">
+      <div class="panel">
+        <h2>参加者</h2>
+        <div class="row"><label>参加者 ID <input id="sParticipant" placeholder="P01"></label>
+          <label>実験者 <input id="sExperimenter"></label>
+          <label>回収の予定時刻 <input id="sPlannedEnd" type="time"></label></div>
+        <div class="row"><button id="newSession" class="primary">新しい実験を始める</button>
+          <button id="exportZip">この実験を zip で書き出す</button>
+          <button id="openSession" class="ghost">session.json を開く</button></div>
+        <div class="row"><span id="sessionFolder" class="hint"></span></div>
+        <div class="row"><label>保存した実験 <select id="storedSessions"></select></label>
+          <button id="openStored" class="ghost">開く</button><button id="zipStored" class="ghost">zip で書き出す</button></div>
+        <p class="hint">スマホでは、データはブラウザの中に自動で保存される。実験が終わったら「この実験を zip で書き出す」で取り出し、PC に移す。</p>
+        <h2>デバイスの割り当て</h2>
+        <div id="sessionDevices"></div>
+        <h2>手順</h2>
+        <ol id="checklist" class="checklist"></ol>
+      </div>
+      <div class="panel">
+        <h2>同期と出来事</h2>
+        <p class="hint">同期タップ: ボイスレコーダーの近くで、耳のデバイスを指で 3 回軽くたたく。加速度と録音の両方に残るので、後で時計を合わせられる。</p>
+        <div class="row">
+          <button id="syncStart" class="primary">開始の同期タップを記録</button>
+          <button id="syncEnd">終了の同期タップを記録</button>
+        </div>
+        <div class="row"><input id="eventNote" placeholder="出来事のメモ（例: 昼食に出た、デバイスがずれた）" class="grow"><button id="addEvent">出来事を記録</button></div>
+        <h2>フラッシュへの記録（自由行動）</h2>
+        <p class="hint">記録を始めると BLE を切断しても記録が続く。内蔵のフラッシュは 32MB で、本実験と同じ設定では約 <b id="flashHours">-</b> 時間で満杯になる。</p>
+        <div class="row">
+          <button id="flashStartAll" class="primary">割り当てたデバイスでフラッシュ記録を始める</button>
+          <button id="flashStopAll">フラッシュ記録を止める</button>
+        </div>
+        <h2>キャリブレーション</h2>
+        <p class="hint">1 行に「指示,秒」を書く。フラッシュへの記録を始めてから行うと、同じファイルに入る。各区間の開始と終了が出来事として残る。</p>
+        <textarea id="calibText" rows="7"></textarea>
+        <div class="row"><button id="calibRun">キャリブレーションを始める</button></div>
+        <h2>出来事の一覧</h2>
+        <div class="tablewrap"><table id="eventTable"></table></div>
+        <h2>メモとインタビュー</h2>
+        <textarea id="sNotes" rows="3" placeholder="実験のメモ"></textarea>
+        <textarea id="sInterview" rows="4" placeholder="使用感のインタビュー（⑦）"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- 振り返りシート -->
+  <section id="tab-reflection" class="tab">
+    <div class="panel">
+      <p class="lead">きょう一日の出来事について思い出し、時間枠ごとにその内容をできる限り詳細に記述してください。その際、録音データの文字起こしのデータと、あなたの位置情報のデータを利用していただいてもかまいません。また、その際の快楽の感情の程度を、0 から 10（0: Negative〜5: Neutral〜10: Positive）で評価してください。</p>
+      <div class="row">
+        <label>開始 <input id="rStart" type="datetime-local"></label>
+        <label>終了 <input id="rEnd" type="datetime-local"></label>
+        <button id="makeSlots">30 分の枠を作る</button>
+        <button id="saveReflection" class="primary">保存</button>
+        <span class="hint">開始と終了は、フラッシュ記録の開始と停止から自動で入る。デバイスの推定値はここには出さない（評定への影響を避けるため）。</span>
+      </div>
+      <div class="tablewrap"><table id="reflectionTable" class="reflection"></table></div>
+    </div>
+  </section>
+
+  <!-- 取り込み -->
+  <section id="tab-import" class="tab">
+    <div class="panel">
+      <h2>フラッシュの BIN（USB）や PC の記録を CSV に変換する</h2>
+      <ol class="steps">
+        <li>デバイスを USB-C で PC につなぐ。「MAXDAP」などの名前のドライブが現れる。</li>
+        <li>中の <code>.BIN</code> を PC にコピーする（ドライブの中では削除などはできない）。</li>
+        <li>下にドロップする。変換した CSV は本実験と同じ形式で、実験のフォルダの <code>devices/&lt;ラベル&gt;/</code> に保存される。</li>
+      </ol>
+      <div class="row"><label>デバイスのラベル <select id="importLabel"></select></label>
+        <span class="hint">ヘッダの無い BIN（以前のアプリで記録したもの）は、次の値で読む:</span>
+        <label>チャネル数 <input id="impCh" type="number" value="3" min="1" max="6" class="num"></label>
+        <label>周波数 <input id="impFs" type="number" value="128" class="num"></label>
+        <label>加速度 <select id="impAcc"><option value="0">±2g</option><option value="1">±4g</option><option value="2" selected>±8g</option></select></label></div>
+      <div id="drop" class="drop">ここに .BIN / .bin をドロップ（分割ファイル part_*.bin は複数まとめてドロップすると結合する）<input type="file" id="importFile" multiple accept=".bin,.BIN"></div>
+      <div id="importResult"></div>
+    </div>
+  </section>
+
+  <!-- 通信ログ -->
+  <section id="tab-log" class="tab">
+    <div class="bar"><button id="clearLog" class="ghost">消す</button><button id="saveLog" class="ghost">保存</button></div>
+    <pre id="logView" class="log"></pre>
+  </section>
+</main>
+
+<div id="calibOverlay" class="overlay" hidden>
+  <div class="calib">
+    <div id="calibStep" class="calib-step"></div>
+    <div id="calibCount" class="calib-count"></div>
+    <div id="calibNext" class="calib-next"></div>
+    <button id="calibAbort">中止</button>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<template id="deviceCard">
+  <article class="card">
+    <header>
+      <input class="label" placeholder="ラベル（例: P01_R）">
+      <span class="badge state">未接続</span>
+      <span class="badge quality">品質 -</span>
+    </header>
+    <div class="meta"></div>
+    <div class="actions">
+      <span class="act-label">接続</span>
+      <button data-act="connect">接続</button>
+      <button data-act="disconnect" class="ghost">切断</button>
+      <button data-act="info" class="ghost">情報を読む</button>
+      <button data-act="remove" class="ghost">一覧から外す</button>
+    </div>
+    <div class="actions">
+      <span class="act-label">確認</span>
+      <button data-act="apply">設定を書き込む</button>
+      <button data-act="preview" class="primary">波形を見る</button>
+      <button data-act="stop">止める</button>
+      <button data-act="tune">LED 電流を自動で合わせる</button>
+    </div>
+    <div class="actions">
+      <span class="act-label">記録</span>
+      <button data-act="record">PC に記録</button>
+      <button data-act="flashStart">フラッシュ記録を始める</button>
+      <button data-act="flashStop">フラッシュ記録を止める</button>
+    </div>
+    <canvas class="plot ppg"></canvas>
+    <canvas class="plot acc"></canvas>
+    <div class="quality-table"></div>
+  </article>
+</template>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
